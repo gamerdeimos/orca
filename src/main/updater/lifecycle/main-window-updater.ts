@@ -24,6 +24,7 @@ import type { PreQuitCleanupFailureMode, UpdateInstallMode } from './updater-sta
 import type { UpdaterSetupOptions } from './updater-setup'
 import type { RuntimeHostPart } from '../../runtime/construction/runtime-host-part'
 import { hasWorkingUpdateAgents } from './update-agent-activity'
+import { readForkAutoUpdateDisabled } from '../fork-auto-update-guard'
 import type {
   getEmergencyUpdateFloor,
   watchEmergencyUpdateFloor
@@ -152,6 +153,10 @@ async function setupAutoUpdaterWithAppProxy(
   nativeSettings: NativeSettingsProjection,
   options?: UpdaterSetupHooks
 ): Promise<void> {
+  if (await readForkAutoUpdateDisabled()) {
+    console.info('[updater] auto-update disabled for fork build')
+    return
+  }
   const [
     updaterService,
     { applyProxyToElectronUpdaterSession },

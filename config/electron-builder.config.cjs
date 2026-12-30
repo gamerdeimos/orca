@@ -189,11 +189,14 @@ const rootPackageVersion = JSON.parse(
   readFileSync(join(__dirname, '..', 'package.json'), 'utf8')
 ).version
 const isWindowsBuild = isWindowsElectronBuilderTarget()
+const isForkDisableAutoUpdate = process.env.ORCA_FORK_DISABLE_AUTO_UPDATE === '1'
+const customDistOutputDir = process.env.ORCA_DIST_OUTPUT_DIR?.trim()
 const extraMetadata = buildElectronBuilderExtraMetadata({
   versionOverride: devChannelBuildVersion ?? localBuildVersion,
   packageVersion: rootPackageVersion,
   isWindowsBuild,
-  windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER
+  windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER,
+  disableAutoUpdate: isForkDisableAutoUpdate
 })
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
@@ -368,7 +371,8 @@ module.exports = {
   ...(isWindowsBuild ? { disableAsarIntegrity: true } : {}),
   ...(Object.keys(extraMetadata).length > 0 ? { extraMetadata } : {}),
   directories: {
-    buildResources: 'resources/build'
+    buildResources: 'resources/build',
+    ...(customDistOutputDir ? { output: resolve(customDistOutputDir) } : {})
   },
   files: [
     '!**/.vscode/*',
@@ -1235,14 +1239,16 @@ module.exports = {
   // Dual-arch builds need target node-pty rebuilds or Intel Macs get arm64 binaries and posix_spawnp failure.
   // beforeBuild performs targeted rebuild then returns false to skip optional cpu-features.
   npmRebuild: true,
-  publish: {
-    provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
-    // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
-    releaseType: devChannelRepo ? 'prerelease' : 'draft',
-    ...getWindowsUpdateChannelPublishOptions()
-  }
+  publish: isForkDisableAutoUpdate
+    ? null
+    : {
+        provider: 'github',
+        owner: 'stablyai',
+        repo: devChannelRepo ?? 'orca',
+        // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
+        releaseType: devChannelRepo ? 'prerelease' : 'draft',
+        ...getWindowsUpdateChannelPublishOptions()
+      }
 }
 
 // Stamp the effective channel version where node-mode CLI code can read it.

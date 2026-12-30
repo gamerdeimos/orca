@@ -39,7 +39,8 @@ function buildElectronBuilderExtraMetadata({
   versionOverride,
   packageVersion,
   isWindowsBuild = false,
-  windowsSigningProvider
+  windowsSigningProvider,
+  disableAutoUpdate = false
 }) {
   const effectiveVersion = versionOverride || packageVersion
   return {
@@ -47,7 +48,8 @@ function buildElectronBuilderExtraMetadata({
     ...deriveWindowsShortVersionMetadata(effectiveVersion),
     ...(isWindowsBuild
       ? { orcaSigningProvider: resolveWindowsSigningProvider(windowsSigningProvider) }
-      : {})
+      : {}),
+    ...(disableAutoUpdate ? { orcaAutoUpdateDisabled: true } : {})
   }
 }
 

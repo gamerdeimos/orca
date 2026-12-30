@@ -49,6 +49,7 @@ import { connectorSummary, discordConnectorSummary } from './bot-settings-connec
 import { useBotSettingsServerDetail } from './bot-settings-server-detail'
 import { PairedServerAgentAccessSection } from './PairedServerAgentAccessSwitch'
 import { PairedHostServerAccessSwitches } from './PairedHostServerAccessSwitches'
+import { TrustedLocalAppsSection } from './TrustedLocalAppsSection'
 import { usePairedServerAgentAccess } from './use-paired-server-agent-access'
 import { BotAvatar } from '@/components/bots/avatars/BotAvatar'
 import { botAgentLabel } from '@/components/bots/core/bot-presentation'
@@ -394,6 +395,7 @@ function LocalGroup({ computer }: { computer: BotSettingsComputer }): React.JSX.
       <ComputerConnectors computer={computer} />
       <GoogleAccountSettings target={botHostTarget(computer.hostId)} />
       <ComposioKeySection computer={computer} />
+      <TrustedLocalAppsSection />
     </BotHostGroup>
   )
 }

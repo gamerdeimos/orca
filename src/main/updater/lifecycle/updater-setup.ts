@@ -42,6 +42,7 @@ import type {
   UpdateInstallMode,
   UpdateInstallTrigger
 } from './updater-state'
+import { isForkAutoUpdateDisabled } from '../fork-auto-update-guard'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 
 export type UpdaterSetupOptions = UpdateNudgeStore &
@@ -224,7 +225,7 @@ export class UpdaterSetup {
       })
     }
 
-    if (!app.isPackaged) {
+    if (!app.isPackaged || isForkAutoUpdateDisabled()) {
       return
     }
 

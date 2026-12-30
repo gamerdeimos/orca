@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { isForkAutoUpdateDisabled } from '../fork-auto-update-guard'
 import { prestageBunAotRuntimeForUpdate } from '../../bun-runtime/bun-aot-runtime-lifecycle'
 import { errorMessage } from '../../../shared/errors/error-message'
 import type { UpdateStatus } from '../../../shared/updater/update-status-types'
@@ -131,6 +132,7 @@ export class UpdateDownloads {
     const { settings, feed, available, quitTimeInstall } = this.updater
     return (
       app.isPackaged &&
+      !isForkAutoUpdateDisabled() &&
       settings.isAutomaticDownloadAndInstallEnabled() &&
       quitTimeInstall.isSupported &&
       available.isAutomaticOffer(version) &&
