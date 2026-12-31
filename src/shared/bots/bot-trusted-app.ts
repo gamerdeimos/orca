@@ -245,6 +245,12 @@ export type BotTrustedSummary = {
   id: string
   name: string
   agent: BotAgent
+  model: string | null
+  effort: string | null
+  launch: {
+    model: string | null
+    effort: string | null
+  }
   folder: string
   folderWorkspaceId: string
   avatar: string | null

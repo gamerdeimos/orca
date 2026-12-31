@@ -47,9 +47,15 @@ export async function readTrustedAppToken(
 
 export function formatEnsureSummary(value: BotTrustedEnsureResult): string {
   const action = value.created ? 'Created' : 'Reused'
+  const launchDetails = [
+    value.bot.model ? `Model: ${value.bot.model}` : null,
+    value.bot.effort ? `Effort: ${value.bot.effort}` : null
+  ]
+    .filter(Boolean)
+    .join('  ')
   const lines = [
     `${action} bot "${value.bot.name}" (${value.bot.id}) for ${value.binding.appId} / ${value.binding.externalKey}`,
-    `  Agent: ${value.bot.agent}  Home chat: ${value.sessionMapping.homeChatAddress ?? '(none yet)'}`,
+    `  Agent: ${value.bot.agent}${launchDetails ? `  ${launchDetails}` : ''}  Home chat: ${value.sessionMapping.homeChatAddress ?? '(none yet)'}`,
     `  Chats: ${value.sessionMapping.chats.length}  Workers: ${value.sessionMapping.workers.length}`
   ]
   if (value.loaded) {
@@ -64,8 +70,15 @@ export function formatBindingInspect(value: BotBindingInspectResult): string {
   if (!value.bound) {
     return 'Not bound.'
   }
+  const launchDetails = [
+    value.bot.model ? `Model: ${value.bot.model}` : null,
+    value.bot.effort ? `Effort: ${value.bot.effort}` : null
+  ]
+    .filter(Boolean)
+    .join('  ')
   const lines = [
     `Bot: ${value.bot.name} (${value.bot.id})`,
+    `  Agent: ${value.bot.agent}${launchDetails ? `  ${launchDetails}` : ''}`,
     ...(value.binding ? [`  Binding: ${value.binding.appId} / ${value.binding.externalKey}`] : []),
     `  Home chat: ${value.sessionMapping.homeChatAddress ?? '(none)'}`,
     `  Chats: ${value.sessionMapping.chats.length}  Workers: ${value.sessionMapping.workers.length}`

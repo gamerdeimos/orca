@@ -128,6 +128,12 @@ describe('CLI bot trusted-app & bot ensure handlers', () => {
             id: 'bot-1',
             name: 'Director',
             agent: 'claude',
+            model: 'claude-sonnet-4-6',
+            effort: 'low',
+            launch: {
+              model: 'claude-sonnet-4-6',
+              effort: 'low'
+            },
             folder: 'director',
             folderWorkspaceId: 'fw-1',
             avatar: null,

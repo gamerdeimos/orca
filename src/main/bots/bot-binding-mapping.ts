@@ -25,10 +25,18 @@ import { botDispatches } from './work/bot-chat-dispatches'
 import { projectServerOwnedWorker } from './work/bot-work-server-owned-worker'
 
 export function toBotTrustedSummary(bot: Bot): BotTrustedSummary {
+  const model = bot.launch?.model ?? null
+  const effort = bot.launch?.options?.effort ?? null
   return {
     id: bot.id,
     name: bot.name,
     agent: bot.agent,
+    model,
+    effort,
+    launch: {
+      model,
+      effort
+    },
     folder: bot.folder,
     folderWorkspaceId: bot.folderWorkspaceId,
     avatar: bot.avatar,

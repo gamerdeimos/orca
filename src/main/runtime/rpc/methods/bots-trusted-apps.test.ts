@@ -769,8 +769,45 @@ describe('bots.trustedApps RPC security and end-to-end mapping', () => {
       const bot = parseObject(result.bot)
       expect(bot.name).toBe('祝融编导 Agent')
       expect(bot.agent).toBe('dsh')
+      expect(bot.model).toBe('leihuo_ai_gemini/gemini-4-neon')
+      expect(bot.effort).toBeNull()
+      expect(bot.launch).toEqual({
+        model: 'leihuo_ai_gemini/gemini-4-neon',
+        effort: null
+      })
       const stored = controller.list().find((entry) => entry.id === expectString(bot.id))
       expect(stored?.launch?.model).toBe('leihuo_ai_gemini/gemini-4-neon')
+
+      // Setting model + effort on the bot must be reflected by bots.trustedApps.inspectBinding (`bot binding show`).
+      await controller.update(expectString(bot.id), {
+        launch: {
+          model: 'leihuo_ai_gemini/gemini-4-neon',
+          options: { effort: 'low' }
+        }
+      })
+      const inspected = await dispatcher.dispatch(
+        {
+          id: 'zc-3b',
+          authToken: 'local',
+          method: 'bots.trustedApps.inspectBinding',
+          params: {
+            appId: 'timeline.director',
+            externalKey: 'timeline.director:main'
+          }
+        },
+        { caller: LOCAL_CLI_RPC_CALLER }
+      )
+      expect(inspected.ok).toBe(true)
+      if (inspected.ok) {
+        const inspectedBot = parseObject(parseObject(inspected.result).bot)
+        expect(inspectedBot.model).toBe('leihuo_ai_gemini/gemini-4-neon')
+        expect(inspectedBot.effort).toBe('low')
+        expect(inspectedBot.launch).toEqual({
+          model: 'leihuo_ai_gemini/gemini-4-neon',
+          effort: 'low'
+        })
+      }
+
       const loaded = parseObject(result.loaded)
       expect(loaded.presetId).toBe('timeline.director')
       expect(loaded.status).toBe('applied')

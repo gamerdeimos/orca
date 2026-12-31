@@ -93,58 +93,143 @@ describe('bot-project-fs-guard project-root write boundary enforcement', () => {
       projectMemoryRoot: join(botHome, 'projects', PROJECT_A_ID)
     })
 
-    // Execute the generated Cordis pre-execute guard snippet directly against real fs/path.
+    // Execute the generated Cordis pre-execute guard snippet through a Cordis-faithful waterfall
+    // matching @deepseek-ai/cordis + @deepseek-ai/dsh-tools/lib/pipeline.js (`tools/pre-execute`).
+    type PreExecuteGate = { kind: 'allow' } | { kind: 'deny'; reason: string } | { kind: 'ask' }
+    type WaterfallListener = (
+      event: unknown,
+      next: () => Promise<PreExecuteGate> | PreExecuteGate
+    ) => Promise<PreExecuteGate> | PreExecuteGate
     const snippet = buildDshProjectWriteGuardScript(boundary!)
-    const handlers: ((event: unknown) => void)[] = []
-    const fakeCtx = {
-      on: (name: string, fn: (event: unknown) => void) => {
-        if (name === 'tools/pre-execute') {
-          handlers.push(fn)
+    const hooks = new Map<string, WaterfallListener[]>()
+    const cordisCtx = {
+      on: (name: string, fn: WaterfallListener) => {
+        const list = hooks.get(name) ?? []
+        list.push(fn)
+        hooks.set(name, list)
+      },
+      waterfall: async (
+        thisArg: unknown,
+        name: string,
+        exec: unknown,
+        inner: () => Promise<PreExecuteGate>
+      ): Promise<PreExecuteGate> => {
+        const callbacks = [...(hooks.get(name) ?? [])]
+        const dispatch = (): Promise<PreExecuteGate> | PreExecuteGate => {
+          const callback = callbacks.shift()
+          if (!callback) {
+            return inner()
+          }
+          let called = false
+          const next = () => {
+            if (called) {
+              throw new Error('next() called multiple times')
+            }
+            called = true
+            return dispatch()
+          }
+          return Reflect.apply(callback, thisArg, [exec, next])
         }
+        return await dispatch()
       }
     }
     const fs = await import('node:fs')
     const path = await import('node:path')
     // oxlint-disable-next-line typescript/no-implied-eval -- SAFETY: unit test evaluates the locally generated DSH plugin guard snippet
     const register = new Function('ctx', 'fs', 'path', snippet) as (
-      ctx: typeof fakeCtx,
+      ctx: typeof cordisCtx,
       fsMod: typeof fs,
       pathMod: typeof path
     ) => void
-    register(fakeCtx, fs, path)
-    expect(handlers).toHaveLength(1)
-    const guard = handlers[0]!
+    register(cordisCtx, fs, path)
+    expect(hooks.get('tools/pre-execute')).toHaveLength(1)
 
-    // Allowed write inside projectRoot
-    expect(() =>
-      guard({
-        tool: { name: 'write_file' },
-        input: { path: join(projA, 'scene.json') },
-        cwd: projA
+    let downstreamCount = 0
+    const runWaterfall = async (exec: unknown): Promise<PreExecuteGate> => {
+      const gate = await cordisCtx.waterfall({}, 'tools/pre-execute', exec, () => {
+        downstreamCount += 1
+        return Promise.resolve({ kind: 'allow' })
       })
-    ).not.toThrow()
+      // Mirror dsh-tools pipeline.js:387 which immediately reads gate.kind.
+      expect(gate).toBeDefined()
+      expect(typeof gate.kind).toBe('string')
+      return gate
+    }
 
-    // Allowed read outside projectRoot (read-only tools are not blocked by write guard)
-    expect(() =>
-      guard({ tool: { name: 'read_file' }, input: { path: join(projB, 'ref.txt') }, cwd: projA })
-    ).not.toThrow()
-
-    // Denied write to sibling project
-    expect(() =>
-      guard({
-        tool: { name: 'write_file' },
-        input: { path: join(projB, 'escape.txt') },
-        cwd: projA
+    // Read-only tools (read / glob / working_directory / list_agents) must forward via next() and resolve { kind: 'allow' }.
+    for (const roTool of ['read', 'glob', 'working_directory', 'list_agents']) {
+      const gate = await runWaterfall({
+        name: roTool,
+        arguments: { filePath: join(projB, 'ref.txt') },
+        agent: { session: { cwd: projA } }
       })
-    ).toThrow(/denied write outside verified project root/)
+      expect(gate).toEqual({ kind: 'allow' })
+    }
+    expect(downstreamCount).toBe(4)
 
-    // Denied traversal write out of projectRoot
-    expect(() =>
-      guard({
-        tool: { name: 'edit_file' },
-        input: { file_path: '../proj-b/escape.txt' },
-        cwd: projA
-      })
-    ).toThrow(/denied write outside verified project root/)
+    // Allowed write inside projectRoot using DSH exec.arguments.filePath + agent.session.cwd.
+    const allowedAbsWrite = await runWaterfall({
+      name: 'write',
+      arguments: { filePath: join(projA, 'scene.json') },
+      agent: { session: { cwd: projA } }
+    })
+    expect(allowedAbsWrite).toEqual({ kind: 'allow' })
+
+    const allowedRelWrite = await runWaterfall({
+      name: 'write',
+      arguments: { filePath: 'nested/check.txt' },
+      agent: { session: { cwd: projA } }
+    })
+    expect(allowedRelWrite).toEqual({ kind: 'allow' })
+
+    const allowedMemoryWrite = await runWaterfall({
+      name: 'write',
+      arguments: { filePath: join(botHome, 'projects', PROJECT_A_ID, 'MEMORY.md') },
+      agent: { session: { cwd: projA } }
+    })
+    expect(allowedMemoryWrite).toEqual({ kind: 'allow' })
+    expect(downstreamCount).toBe(7)
+
+    // Denied write outside projectRoot via DSH exec.arguments.filePath returns structured deny without calling next().
+    const deniedSibling = await runWaterfall({
+      name: 'write',
+      arguments: { filePath: join(projB, 'escape.txt') },
+      agent: { session: { cwd: projA } }
+    })
+    expect(deniedSibling).toEqual({
+      kind: 'deny',
+      reason: expect.stringMatching(
+        /Orca project-root write guard denied write outside verified project root/
+      )
+    })
+    expect(downstreamCount).toBe(7)
+
+    // Denied traversal write out of projectRoot via relative path against agent.session.cwd.
+    const deniedTraversal = await runWaterfall({
+      name: 'edit',
+      arguments: { filePath: '../proj-b/escape.txt' },
+      agent: { session: { cwd: projA } }
+    })
+    expect(deniedTraversal).toEqual({
+      kind: 'deny',
+      reason: expect.stringMatching(
+        /Orca project-root write guard denied write outside verified project root/
+      )
+    })
+    expect(downstreamCount).toBe(7)
+
+    // Legacy event.input fallback still blocks out-of-root writes.
+    const deniedLegacyInput = await runWaterfall({
+      tool: { name: 'write_file' },
+      input: { path: join(projB, 'legacy-escape.txt') },
+      cwd: projA
+    })
+    expect(deniedLegacyInput).toEqual({
+      kind: 'deny',
+      reason: expect.stringMatching(
+        /Orca project-root write guard denied write outside verified project root/
+      )
+    })
+    expect(downstreamCount).toBe(7)
   })
 })
