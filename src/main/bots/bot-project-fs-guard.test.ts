@@ -102,8 +102,22 @@ describe('bot-project-fs-guard project-root write boundary enforcement', () => {
     ) => Promise<PreExecuteGate> | PreExecuteGate
     const snippet = buildDshProjectWriteGuardScript(boundary!)
     const hooks = new Map<string, WaterfallListener[]>()
+    const agentCreatedHandlers: ((event: { agent: { session: unknown } }) => void)[] = []
+    const registeredWritableRoots: { session: unknown; directory: string }[] = []
     const cordisCtx = {
+      sandboxPolicy: {
+        registerWritableRoot: (session: unknown, directory: string) => {
+          registeredWritableRoots.push({ session, directory })
+        }
+      },
       on: (name: string, fn: WaterfallListener) => {
+        if (name === 'agent/created') {
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test dispatcher routes agent/created separately from tools/pre-execute
+          agentCreatedHandlers.push(
+            fn as unknown as (event: { agent: { session: unknown } }) => void
+          )
+          return
+        }
         const list = hooks.get(name) ?? []
         list.push(fn)
         hooks.set(name, list)
@@ -143,6 +157,21 @@ describe('bot-project-fs-guard project-root write boundary enforcement', () => {
     ) => void
     register(cordisCtx, fs, path)
     expect(hooks.get('tools/pre-execute')).toHaveLength(1)
+    expect(agentCreatedHandlers).toHaveLength(1)
+
+    // agent/created must register canonical projectRoot and projectMemoryRoot with DSH sandboxPolicy
+    // so workspace-write allows writes inside projectRoot even when session cwd is the bot home folder.
+    const fakeSession = { id: 'sess-1' }
+    agentCreatedHandlers[0]!({ agent: { session: fakeSession } })
+    expect(registeredWritableRoots).toEqual(
+      expect.arrayContaining([
+        { session: fakeSession, directory: fs.realpathSync(projA) },
+        {
+          session: fakeSession,
+          directory: fs.realpathSync(join(botHome, 'projects', PROJECT_A_ID))
+        }
+      ])
+    )
 
     let downstreamCount = 0
     const runWaterfall = async (exec: unknown): Promise<PreExecuteGate> => {
