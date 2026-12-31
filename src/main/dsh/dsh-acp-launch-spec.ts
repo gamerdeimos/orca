@@ -17,6 +17,10 @@ import { DSH_TRANSCRIPT_IMPORT } from './dsh-transcript-import'
 import { readDshConfiguredModel, resolveDshHomeForEnv } from './dsh-configured-model'
 import { dshDesktopProviderArgs } from './dsh-desktop-provider-patch'
 import { dshInstallDirectories } from './dsh-install-directories'
+import {
+  buildDshProjectWriteGuardScript,
+  extractProjectWriteBoundaryFromInstructions
+} from '../bots/bot-project-fs-guard'
 
 // Chats and terminals share DSH's session store under `$DSH_HOME/sessions`; `--resume` reopens by id.
 const DSH_SESSION_HISTORY: StructuredAgentSessionHistory = {
@@ -136,15 +140,22 @@ const deliverDshInstructions: AcpInstructionsDelivery = {
       const pluginPath = join(dir, 'orca-instructions.mjs')
       const patchPath = join(dir, 'orca-instructions.patch.json')
       const sandboxKeptPath = join(dir, 'sandbox-kept')
+      const projectBoundary = extractProjectWriteBoundaryFromInstructions(text)
+      const effectiveFullAccess = projectBoundary ? false : fullAccess === true
+      const projectGuardSnippet = projectBoundary
+        ? buildDshProjectWriteGuardScript(projectBoundary)
+        : ''
       // Presets persist across downgrade. Keep grants process-local and revoke old elevated overrides.
-      const plugin = `import { writeFileSync } from 'node:fs'
+      const plugin = `import fs, { writeFileSync } from 'node:fs'
+import path from 'node:path'
 ${DSH_MODEL_STARTUP}
 export const inject = ['systemPrompt', 'sandboxPolicy', 'approval']
 export function apply(ctx) {
   waitForModels(ctx)
   const text = ${JSON.stringify(text)}
   if (text) ctx.systemPrompt.section({ name: 'orca-instructions', order: 900, text, interpolate: false })
-  const full = ${fullAccess === true}
+  const full = ${effectiveFullAccess}
+  ${projectGuardSnippet}
   ctx.on('agent/created', ({ agent: { session } }) => {
     const child = session.header.origin === 'subagent'
     const unsandboxed = () => ctx.sandboxPolicy.resolve({ session }).mode === 'danger-full-access'

@@ -22,6 +22,9 @@ import {
   lookAroundFileIo,
   lookAroundStoreFile
 } from '../../bots/look-around/bot-look-around-store'
+import { PROFILE_ID_PATTERN } from '#shared/bots/bot-trusted-app'
+import { BotProjectChatStore, botProjectChatsFile } from '../../bots/bot-project-chat-store'
+import { TrustedBotAppStore, trustedBotAppsFile } from '../../bots/bot-trusted-app-store'
 import { watchBotSettingsChangeSources } from '../../bots/settings/bot-settings-change-sources'
 import type { BotShareDownloadPolicy } from '../../bots/sharing/bot-share-receive'
 import type { BotShareService } from '../../bots/sharing/bot-share-service'
@@ -34,7 +37,10 @@ import type { IMessageHost } from '../../imessage/imessage-host'
 import type { InstalledChatAppHost } from '../../plugins/chat-apps/chat-app-host-install'
 import type { InstalledLarkHost, LarkHostService } from '../../lark/lark-host-install'
 import type { AdmittedMessage } from '../../native-chat/agent-session-wire/host/structured-agent-session-host-types'
-import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import {
+  getOrcaProfileDirectory,
+  getProfileUserDataPath
+} from '../../orca-profiles/profile-storage-paths'
 import type { PhoneAccountAccess } from '../../phone-account-access/phone-account-access'
 import type {
   InstalledTelegramHost,
@@ -82,6 +88,8 @@ export class RuntimeBotsPart implements RuntimeBots, BotMessagingHosts {
   readonly records: BotController
   readonly unsettledBotSessions = new UnsettledBotSessions()
   readonly lookAround: BotLookAroundStore
+  readonly trustedApps: TrustedBotAppStore
+  readonly projectChats: BotProjectChatStore
   readonly pairedBotRosters: RuntimeBots['pairedBotRosters']
   readonly botWork: RuntimeBots['botWork']
   readonly botItems: RuntimeBots['botItems']
@@ -135,6 +143,20 @@ export class RuntimeBotsPart implements RuntimeBots, BotMessagingHosts {
         this.botChatTreeIndex?.lookAroundChanged(runSessions)
         this.notifyBotsChanged({ kinds: ['lookAround', 'chats'] })
       }
+    )
+    this.trustedApps = new TrustedBotAppStore(() =>
+      trustedBotAppsFile(
+        this.servedOrcaProfileId
+          ? getOrcaProfileDirectory(this.servedOrcaProfileId)
+          : getProfileUserDataPath()
+      )
+    )
+    this.projectChats = new BotProjectChatStore(() =>
+      botProjectChatsFile(
+        this.servedOrcaProfileId
+          ? getOrcaProfileDirectory(this.servedOrcaProfileId)
+          : getProfileUserDataPath()
+      )
     )
     this.pairedBotRosters = pairedBotRosterCache(orchestration)
     this.work = new BotWorkStores(deps, this.records, botSessions, this.notifyBotsChanged)
@@ -341,6 +363,11 @@ export class RuntimeBotsPart implements RuntimeBots, BotMessagingHosts {
       this.botItems.eachCardDrain((drain) => drain.resetForSwitch())
     }
     this.servedOrcaProfileId = profileId
+  }
+
+  getServedProfileId(): string {
+    const candidate = this.servedOrcaProfileId?.trim() ?? ''
+    return candidate && PROFILE_ID_PATTERN.test(candidate) ? candidate : 'local-default'
   }
 
   // Sharing bots

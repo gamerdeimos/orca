@@ -4,6 +4,7 @@ import {
 } from '#shared/remote-runtime/protocol/protocol-version'
 import type { AddedReplyField } from '#shared/rpc-contract/added-reply-field'
 import type { HostStatusReply } from '#shared/rpc-contract/host-management/status-rpc-results'
+import { PROFILE_ID_PATTERN } from '#shared/bots/bot-trusted-app'
 import type { RuntimeStatus } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
 import { resolveAvailableWindowsTerminalShell } from '#shared/shell/launch/windows-terminal-shell'
 import { readCachedGitBashAvailability } from '../../pty/shell-startup/git-bash'
@@ -68,8 +69,13 @@ export function readRuntimeStatus(
       gitBashAvailable
     ) ?? null
   const peerFingerprint = deps.agents().agentProjections.readPeerFingerprint()
+  const rawProfileId =
+    service?.parts?.bots?.getServedProfileId?.() ?? inputs.servedOrcaProfileId ?? null
+  const profileId =
+    rawProfileId && PROFILE_ID_PATTERN.test(rawProfileId) ? rawProfileId : 'local-default'
   return {
     runtimeId: host.runtimeId,
+    profileId,
     rendererGraphEpoch: window.rendererGraphEpoch,
     graphStatus: window.graphStatus,
     authoritativeWindowId: window.authoritativeWindowId,

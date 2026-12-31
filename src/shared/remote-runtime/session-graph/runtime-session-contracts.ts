@@ -69,6 +69,8 @@ export function browserUnavailableMessage(
 
 export type RuntimeStatus = {
   runtimeId: string
+  /** Non-sensitive active Orca profile identifier (e.g. `local-default`); never a filesystem path or email. */
+  profileId?: string
   /** Authenticated requester identity. Missing for in-process callers and older hosts. */
   pairedDeviceId?: string
   /** The requester's tab snapshots omit every chat: a phone paired with a desktop link. Missing from older hosts. */
@@ -134,6 +136,8 @@ export type CliStatusResult = {
     /** Canonical runtime transport verdict, when the caller has runtime evidence. */
     connectionState?: RuntimeHostConnectionState
     runtimeId: string | null
+    /** Non-sensitive active Orca profile identifier (e.g. `local-default`). */
+    profileId?: string
     appVersion?: string
     remoteUpdateSupport?: RemoteServerUpdateSupport
     capabilities?: RuntimeCapability[]

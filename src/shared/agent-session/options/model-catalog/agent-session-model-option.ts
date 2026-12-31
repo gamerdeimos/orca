@@ -31,4 +31,8 @@ export type AgentSessionModelOption = {
   supportsAutoMode?: boolean
   /** Provider tier IDs beyond standard; capable clients replace Fast with one speed choice including default. Absence means unknown. */
   serviceTiers?: AgentSessionOptionChoice[]
+  /** ZRDSH LeiHuo Gateway compliance metadata: true when the gateway marks a model with Timeline memory filtering. */
+  timelineMemoryFilter?: boolean
+  /** ZRDSH LeiHuo Gateway privacy-risk marker derived from the model route id. */
+  privacyRisk?: boolean
 }

@@ -1,4 +1,5 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
+import { join } from 'node:path'
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { type BotMemoryTopics, readBotMemoryTopics } from '../soul-memory/bot-turn-memory-update'
 import { botListKey, botTurnListsUpdate, unknownBotLists } from './bot-turn-lists'
@@ -42,7 +43,7 @@ import { endBotTurnMemory } from '../soul-memory/bot-turn-end-memory'
 import type { BotAgent } from '../../../shared/bot-types'
 import type { AgentSessionBotContextKeys } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import type { ChatAppSource } from '../../../shared/connectors/chat-app-registry'
-import type { BotRulesOwner } from './bot-preamble'
+import { botProjectHomeSubdir, type BotProjectChatScope, type BotRulesOwner } from './bot-preamble'
 import { botTurnFirstRunRules, carriesBotFirstRunRules } from './bot-turn-first-run'
 import type { BotHomeFilesystem } from '../workspaces/bot-home'
 import { type BotMemoryRecord, createBotMemoryRecord } from '../soul-memory/bot-memory-record'
@@ -76,11 +77,16 @@ export function createBotTurnContext(
   currentBot: (botId: string) => BotRulesOwner | null = () => null,
   turnEndWaitMs?: number,
   /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null,
+  /** Resolves project-chat isolation scope for dedicated non-Home project sessions. */
+  projectScopeForSession?: (sessionId: string) => Promise<BotProjectChatScope | null>
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
+  const memoryRootFor = (folder: string, scope: BotProjectChatScope | null): string =>
+    scope ? join(folder, botProjectHomeSubdir(scope.projectId)) : folder
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
+  const sessionProjectScopes = new Map<string, BotProjectChatScope>()
   const compactions = new Map<string, number>()
   /** What a chat compacted before its first launch here held, so its resend isn't called an edit. */
   const heldAtRest = new Map<string, AgentSessionBotContextKeys>()
@@ -163,13 +169,22 @@ export function createBotTurnContext(
     const recorded = given.get(sessionId) ?? stored
     const receiptVersion = record.version(stored.botId)
     const noteId = personTurn ? id : undefined
+    const projectScope =
+      sessionProjectScopes.get(sessionId) ??
+      (projectScopeForSession ? await projectScopeForSession(sessionId).catch(() => null) : null)
+    if (projectScope) {
+      sessionProjectScopes.set(sessionId, projectScope)
+    }
     const [entry, files, topics, work, recent, unanswered] = await Promise.all([
       relinked(sessionId, stored),
-      readBotTurnHomeFiles(fs, stored.folder),
-      readTopics(stored.folder),
+      readBotTurnHomeFiles(fs, stored.folder, projectScope),
+      readTopics(memoryRootFor(stored.folder, projectScope)),
       personTurn ? workNote(sessionId, message).catch(() => null) : null,
-      personTurn ? recentChats(stored.botId, sessionId).catch(() => null) : null,
-      turnNote(sessionId, stored.botId, message, noteId, recorded).catch(() => null)
+      // Dedicated project chats never receive summaries of other projects' chats or shared items.
+      personTurn && !projectScope ? recentChats(stored.botId, sessionId).catch(() => null) : null,
+      !projectScope
+        ? turnNote(sessionId, stored.botId, message, noteId, recorded).catch(() => null)
+        : null
     ])
     const home = botTurnHomeUpdate(entry, files, topics, receiptVersion, personTurn)
     update(sessionId, home.atStart)
@@ -227,7 +242,13 @@ export function createBotTurnContext(
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
       }
-      record.started(botId, files.memory)
+      const projectScope = files.projectScope ?? null
+      if (projectScope) {
+        sessionProjectScopes.set(sessionId, projectScope)
+      } else {
+        sessionProjectScopes.delete(sessionId)
+        record.started(botId, files.memory)
+      }
       given.set(
         sessionId,
         launchedBotTurnGiven({
@@ -254,7 +275,7 @@ export function createBotTurnContext(
       // Otherwise what memory/ held at launch is what the agent can have read; a turn before this lands
       // takes it.
       if (!given.get(sessionId)?.topics) {
-        void readTopics(folder).then((topics) => {
+        void readTopics(memoryRootFor(folder, projectScope)).then((topics) => {
           if (given.get(sessionId)?.topics === null) {
             update(sessionId, { topics })
           }
@@ -307,6 +328,17 @@ export function createBotTurnContext(
       }
     },
     turnEnded: (sessionId, turnId, readItems, writeNote, _ended, recordBotContextKeys) => {
+      // Dedicated project chats keep memory partitioned under projects/<projectId>/MEMORY.md
+      // and must not tag or mutate the bot's shared BotMemoryRecord baseline.
+      if (sessionProjectScopes.has(sessionId)) {
+        update(sessionId, {
+          memoryAtStart: null,
+          topicsAtStart: null,
+          receiptAtStart: null,
+          turnActive: false
+        })
+        return
+      }
       const done = endBotTurnMemory(
         { fs, chats, record, given, update, readTopics, compactionGeneration },
         sessionId,

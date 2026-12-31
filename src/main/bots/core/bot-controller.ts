@@ -55,6 +55,7 @@ import { allocateBotHome, makeBotsHome, type BotsHomeCreateInput } from './bot-h
 import { withoutBotHandover } from '../runs/bot-side-chat-handover'
 import { suspendBotOwnSkillsSync } from '../skills/bot-own-skills-suspend'
 import { newBotRecord } from '../create/bot-new-record'
+import { botTrustedAppOps } from '../bot-trusted-app-ensure'
 import type { FolderWorkspace } from '../../../shared/folder-workspaces/folder-workspace-types'
 import type { BotHomeOf } from '../../../shared/bots/chats/bot-home-of'
 
@@ -188,6 +189,11 @@ export class BotController {
     return readBotRoster(this.list(), this.deps.filesystem, this.deps.botsRoot(), this.specialties)
   }
 
+  /** Resolves a bot's home directory under this controller's configured botsRoot. */
+  homeFolder(bot: Pick<Bot, 'folder'>): string {
+    return botHomeFolder(bot, this.deps.botsRoot())
+  }
+
   /** `origin`: made from a link (with its sharer's SOUL.md) or a built-in template; its first turn runs
    *  first-run rules like any new bot's. */
   create(input: BotCreateParams, origin?: BotOrigin): Promise<Bot> {
@@ -200,6 +206,9 @@ export class BotController {
       return bot
     })
   }
+
+  /** Trusted local app idempotent ensure and preset receipt reads, serialized on this controller. */
+  readonly trustedApp = botTrustedAppOps(() => this.deps, this.serialize.bind(this))
 
   readonly offers = botOfferCreation({
     queue: (work) => this.serialize(() => work(requireBotStore(this.deps.getStore()))),

@@ -145,6 +145,7 @@ function projectConnectedStatus(
         status: response.result
       }),
       runtimeId: response.result.runtimeId,
+      ...(response.result.profileId ? { profileId: response.result.profileId } : {}),
       ...(response.result.appVersion ? { appVersion: response.result.appVersion } : {}),
       ...(response.result.remoteUpdateSupport
         ? { remoteUpdateSupport: response.result.remoteUpdateSupport }

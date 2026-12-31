@@ -1,5 +1,6 @@
 import type { AgentSessionRecord } from '#shared/agent-session/lifecycle/agent-session-record'
 import type { botStructuredSessionWiring } from '../../../bots/chats/bot-structured-session-wiring'
+import { verifyStoredProjectRoot } from '../../../bots/bot-project-chat-root'
 import { botChatJournal } from '../../../bots/chats/bot-chat-reads'
 import { loadedBotGroupMemberBotId } from '../../../bots/groups/bot-group-runtime-registry'
 import { botGroupSessionMembershipCurrent } from '../../../bots/groups/bot-group-session-access'
@@ -88,6 +89,21 @@ function wireBotSessions(
     scrubToolSecrets: (bot, agent) => bots.scrubBotToolSecrets(bot, agent),
     imessageBotId: () => bots.imessageHost?.connectedBotId() ?? null,
     cloudHasTeams: () => listsTeams(bots.getConnectorCloud()?.cloudFeatures()),
-    orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts()
+    orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts(),
+    projectScopeForSession: async (sessionId) => {
+      const binding = await bots.projectChats.findBySessionId(sessionId)
+      if (!binding) {
+        return null
+      }
+      // Never inject an unverified or stale project root directory into the session preamble.
+      const rootCheck = await verifyStoredProjectRoot(host.service, binding.botId, binding)
+      return {
+        projectId: binding.projectId,
+        ...(binding.projectName ? { projectName: binding.projectName } : {}),
+        ...(rootCheck.verified && rootCheck.verifiedRootPath
+          ? { projectRoot: rootCheck.verifiedRootPath }
+          : {})
+      }
+    }
   })
 }

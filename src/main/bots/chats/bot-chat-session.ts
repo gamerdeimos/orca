@@ -260,15 +260,20 @@ export async function startBotSession(
     const { botConversationActsFor } = runtime.parts.orchestration.getOrchestrationDb()
     botConversationActsFor.recordBotConversationActsFor(sessionId, input.actsFor)
   }
+  const effectiveAgent = input.agent ?? bot.agent
+  const effectiveBot = effectiveAgent === bot.agent ? bot : { ...bot, agent: effectiveAgent }
   const settings = () => runtime.parts.host.requireStore().getSettings()
-  const permissionMode = resolveBotPermissionMode(settings(), bot)
+  const permissionMode = resolveBotPermissionMode(settings(), effectiveBot)
   // A model the agent no longer lists still goes through: the agent's own failure names it, as for any chat.
-  const saved = botStartOptions(settings, bot, input.background === true)
-  const launch = supportedStructuredSeedOptions(bot.agent, saved)
+  const saved = {
+    ...botStartOptions(settings, effectiveBot, input.background === true),
+    ...(input.model ? { model: input.model } : {})
+  }
+  const launch = supportedStructuredSeedOptions(effectiveAgent, saved)
   const dropped = Object.keys(saved).filter((key) => !(key in launch))
   if (dropped.length) {
     console.warn(
-      `[bots] ${bot.agent} no longer offers ${dropped.join(', ')}; starting without them`
+      `[bots] ${effectiveAgent} no longer offers ${dropped.join(', ')}; starting without them`
     )
   }
   const options = {
@@ -295,7 +300,7 @@ export async function startBotSession(
       payloadFingerprint: ''
     },
     worktree: botWorkspaceSelector(bot),
-    agent: bot.agent,
+    agent: effectiveAgent,
     ...(opensTab && input.tabGroupId ? { tabPlacement: { groupId: input.tabGroupId } } : {}),
     // Whom it acts for names its tab's person; background work has none.
     person: input.background ? 'no-one' : actsForTabPerson(bot, input.actsFor.actsFor),
@@ -322,7 +327,7 @@ export async function startBotSession(
   // An at-rest chat whose tab was unconfirmed still exists, and showing it publishes the tab again;
   // a first message would stay undelivered, so that start fails.
   if (!created.ok && (input.message || !(await host()).deps.store.getConversation(sessionId))) {
-    throw new BotSessionRefusedError(bot.agent, created.refusal)
+    throw new BotSessionRefusedError(effectiveAgent, created.refusal)
   }
   return sessionId
 }

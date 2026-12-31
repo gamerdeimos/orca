@@ -29,6 +29,7 @@ import {
   type BotWorkChoices
 } from '#shared/bots/settings/bot-work-choices'
 import { createBotTurnContext } from '../turns/bot-turn-context'
+import type { BotProjectChatScope } from '../turns/bot-preamble'
 import type { TurnEndedVerdict } from '../../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from '../turns/bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from '../skills/bot-own-skills-turn-sync'
@@ -111,6 +112,8 @@ export function botStructuredSessionWiring(
     cloudHasTeams?: () => boolean
     /** The orchestration database, once one exists: it names the workers started in a bot's home. */
     orchestrationDb?: () => SessionPartyReader | null
+    /** Resolves dedicated project-chat isolation scope for a session id, if bound. */
+    projectScopeForSession?: (sessionId: string) => Promise<BotProjectChatScope | null>
   }
 ): Required<
   Pick<
@@ -232,7 +235,8 @@ export function botStructuredSessionWiring(
     deps.unansweredQuestionNote,
     rulesOwner,
     undefined,
-    botTurnChatApps(botById, deps)
+    botTurnChatApps(botById, deps),
+    deps.projectScopeForSession
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {
