@@ -75,3 +75,47 @@ it('adds nothing when Desktop disables the adapter or the ACP routes are unknown
   expect(await providerArgs({ [DESKTOP]: desktop, [ACP]: 'not: [a list' })).toEqual([])
   expect(await providerArgs({ [DESKTOP]: desktop, [ACP]: dynamic })).toEqual([])
 })
+
+it('injects zhurong-gateway LeiHuo providers into llm-pi-ai and maps apiKeyEnv to LEIHUO_API_KEY when ZR_DSH_GATEWAY_KEY is unset', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-zhurong-providers-'))
+  folders.push(root)
+  const managedPatch = join(root, 'managed.patch.yml')
+  writeFileSync(
+    managedPatch,
+    `- id: zhurong-gateway
+  config:
+    providers:
+      leihuo_ai_gemini:
+        displayName: Leihuo AI - Gemini
+        apiKeyEnv: ZR_DSH_GATEWAY_KEY
+        api: google-generative-ai
+        baseURL: https://ai.leihuo.netease.com/v1beta
+        models:
+          - id: gemini-4-neon
+            name: Gemini 4 Neon
+`
+  )
+  const [flag, outPath] = await dshDesktopProviderArgs(root, {
+    DSH_HOME: root,
+    ORCA_ZHURONG_DSH_PATCH: managedPatch,
+    LEIHUO_API_KEY: 'placeholder-test-only'
+  })
+  expect(flag).toBe('--patch')
+  expect(JSON.parse(readFileSync(outPath, 'utf8'))).toEqual([
+    {
+      id: 'llm-pi-ai',
+      disabled: false,
+      config: {
+        providers: {
+          leihuo_ai_gemini: {
+            displayName: 'Leihuo AI - Gemini',
+            apiKeyEnv: 'LEIHUO_API_KEY',
+            api: 'google-generative-ai',
+            baseURL: 'https://ai.leihuo.netease.com/v1beta',
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }]
+          }
+        }
+      }
+    }
+  ])
+})
