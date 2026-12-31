@@ -174,17 +174,21 @@ export function buildDshProjectWriteGuardScript(boundary: ProjectWriteBoundary):
       }
     }
   }
-  ctx.on('tools/pre-execute', (event) => {
+  ctx.on('tools/pre-execute', (event, next) => {
     const toolName = String(event?.tool?.name ?? event?.name ?? event?.toolName ?? '')
-    if (!orcaWriteToolRe.test(toolName)) return
+    if (!orcaWriteToolRe.test(toolName)) return next()
     const candidates = []
-    orcaCollectPaths(event?.input ?? event?.args ?? event?.params, candidates)
-    const cwd = event?.cwd ?? event?.session?.cwd ?? process.cwd()
+    orcaCollectPaths(event?.arguments ?? event?.input ?? event?.args ?? event?.params, candidates)
+    const cwd = event?.cwd ?? event?.agent?.session?.cwd ?? event?.session?.cwd ?? process.cwd()
     for (const target of candidates) {
       if (!orcaPathAllowed(target, cwd)) {
-        throw new Error('Orca project-root write guard denied write outside verified project root: ' + target)
+        return {
+          kind: 'deny',
+          reason: 'Orca project-root write guard denied write outside verified project root: ' + target
+        }
       }
     }
+    return next()
   })
 `
 }
