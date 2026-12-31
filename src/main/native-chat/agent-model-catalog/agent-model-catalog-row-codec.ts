@@ -115,7 +115,11 @@ function parseModel(value: unknown): AgentSessionModelOption | null {
             .filter((choice): choice is AgentSessionOptionChoice => choice !== null)
         }
       : {}),
-    ...(row.ultracodeAtAnyLevel === true ? { ultracodeAtAnyLevel: true as const } : {})
+    ...(row.ultracodeAtAnyLevel === true ? { ultracodeAtAnyLevel: true as const } : {}),
+    ...(typeof row.timelineMemoryFilter === 'boolean'
+      ? { timelineMemoryFilter: row.timelineMemoryFilter }
+      : {}),
+    ...(typeof row.privacyRisk === 'boolean' ? { privacyRisk: row.privacyRisk } : {})
   }
 }
 

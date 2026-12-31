@@ -21,6 +21,7 @@ import { OrchestrationError } from '../../../orchestration/orchestration-error'
 import { parseWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
 import { installedStructuredChatAgents } from '../../../agent-session/launch/structured-agent-availability'
+import { resolveZrdshCliPath } from '../../../../dsh/zrdsh-model-catalog'
 import { WORKSPACE_SELECTOR_NOT_FOUND } from '../../../workspaces/catalog/workspace-selector-candidates'
 import { HOSTS_BEFORE, isMethodMissing } from '#shared/older-versions/hosts-before'
 
@@ -182,7 +183,16 @@ export async function readInstalledAgentsOnHost(
     for (const agent of chatAgents) {
       if (isTuiAgent(agent)) {
         agents.push(agent)
+        known.add(agent)
       }
+    }
+    if (
+      (!onlyTuiAgent || onlyTuiAgent === 'dsh') &&
+      !known.has('dsh') &&
+      (await resolveZrdshCliPath())
+    ) {
+      agents.push('dsh')
+      known.add('dsh')
     }
   }
   return {

@@ -39,6 +39,8 @@ import {
   type BotHomeFilesystem,
   localBotHomeFilesystem
 } from '../workspaces/bot-home'
+import { BOT_HOME_SYSTEM_FILE } from '#shared/bots/bot-trusted-app'
+import { formatPresetWorkerTemplatesIndex, readBotPresetReceipt } from '../bot-preset-receipt'
 import { botBackgroundCompletionStartsTurn } from '../runs/bot-background-completion-wakeup'
 import { teamSharingOn } from '../team-share/team-sharing-switch'
 import { windowsSandboxCliEscalationRule } from '../../../shared/cli/windows-sandbox-cli-escalation'
@@ -191,6 +193,38 @@ export type BotRulesOwner = Pick<Bot, 'name'> &
     teamsBotsHear?: boolean
   }
 
+export type BotProjectChatScope = {
+  projectId: string
+  projectName?: string
+  projectRoot?: string
+}
+
+/** Relative subdirectory inside a bot home holding a project chat's isolated memory files. */
+export function botProjectHomeSubdir(projectId: string): string {
+  return join('projects', projectId)
+}
+
+/** Relative path inside a bot home for a project chat's partitioned MEMORY.md. */
+export function botProjectMemoryRelativePath(projectId: string): string {
+  return join('projects', projectId, 'MEMORY.md')
+}
+
+/** Formats explicit project-boundary rules injected into dedicated non-Home project chats. */
+export function formatBotProjectScopeBlock(scope: BotProjectChatScope): string {
+  const memoryPath = `projects/${scope.projectId}/MEMORY.md`
+  const memoryDir = `projects/${scope.projectId}/memory/`
+  return [
+    `This is a dedicated project chat scoped exclusively to project \`${scope.projectId}\`${scope.projectName ? ` (${scope.projectName})` : ''}.`,
+    ...(scope.projectRoot
+      ? [
+          `- Project root: \`${scope.projectRoot}\`. Keep project file reads, writes, and spawned worker work scoped to this project root; never read or modify files belonging to other projects.`
+        ]
+      : []),
+    `- Partitioned memory: store and read durable notes for this project only in \`${memoryPath}\` and \`${memoryDir}\` inside your home folder. Never read or write the shared root \`MEMORY.md\` or another project's folder under \`projects/\`.`,
+    '- Context boundary: treat this conversation and its spawned workers as isolated to this project; never mix tasks, findings, or files from other projects.'
+  ].join('\n')
+}
+
 export function buildBotPreamble(
   input: {
     name: string
@@ -199,14 +233,23 @@ export function buildBotPreamble(
     memory: string | null
     /** Connected chat apps for this bot; rendered outside the shared rules cache. */
     chatApps?: readonly ChatAppSource[]
+    system?: string | null
+    workerTemplates?: string | null
+    projectContext?: string | null
   },
   block = botRulesBlock(input.agent, null, input.chatApps)
 ): string {
   const soul = input.soul?.trim() ?? ''
+  const system = input.system?.trim() ?? ''
+  const workerTemplates = input.workerTemplates?.trim() ?? ''
+  const projectContext = input.projectContext?.trim() ?? ''
   return [
     `You are ${input.name}, a bot that runs in Orca. Your home is the current folder.`,
     block,
+    ...(system ? [`## SYSTEM.md\n\n${system}`] : []),
     `## SOUL.md\n\n${soul || '(empty)'}`,
+    ...(workerTemplates ? [`## Worker templates\n\n${workerTemplates}`] : []),
+    ...(projectContext ? [`## Project Scope\n\n${projectContext}`] : []),
     botNameLine(input.name),
     `## MEMORY.md\n\n${quotedBotMemory(input.memory)}`
   ].join('\n\n')
@@ -286,17 +329,38 @@ export function botRulesBlock(
   )
 }
 
-export type BotHomeFiles = { soul: string | null; memory: string | null }
+export type BotHomeFiles = {
+  soul: string | null
+  memory: string | null
+  system?: string | null
+  workerTemplates?: string | null
+  projectContext?: string | null
+  projectScope?: BotProjectChatScope | null
+}
 
 export async function readBotHomeFiles(
   fs: Pick<BotHomeFilesystem, 'readText'>,
-  folder: string
+  folder: string,
+  projectScope?: BotProjectChatScope | null
 ): Promise<BotHomeFiles> {
-  const [soul, memory] = await Promise.all([
+  const memoryPath = projectScope
+    ? join(folder, botProjectMemoryRelativePath(projectScope.projectId))
+    : join(folder, 'MEMORY.md')
+  const [soul, memory, system, presetReceipt] = await Promise.all([
     fs.readText(join(folder, 'SOUL.md')),
-    fs.readText(join(folder, 'MEMORY.md'))
+    fs.readText(memoryPath),
+    fs.readText(join(folder, BOT_HOME_SYSTEM_FILE)),
+    readBotPresetReceipt(fs, folder)
   ])
-  return { soul, memory }
+  const workerTemplates = presetReceipt ? formatPresetWorkerTemplatesIndex(presetReceipt) : null
+  const projectContext = projectScope ? formatBotProjectScopeBlock(projectScope) : null
+  return {
+    soul,
+    memory,
+    ...(system !== null ? { system } : {}),
+    ...(workerTemplates ? { workerTemplates } : {}),
+    ...(projectContext ? { projectContext, projectScope } : {})
+  }
 }
 
 /** Read when a conversation's agent starts; a running chat hears of later edits from its turn context. */
@@ -305,9 +369,10 @@ async function readBotPreamble(
   bot: BotRulesOwner & Pick<Bot, 'agent'> & { chatApps?: readonly ChatAppSource[] },
   folder: string,
   onRead?: (files: BotHomeFiles, block: string) => void,
-  cliCommand?: string
+  cliCommand?: string,
+  projectScope?: BotProjectChatScope | null
 ): Promise<string> {
-  const files = await readBotHomeFiles(fs, folder)
+  const files = await readBotHomeFiles(fs, folder, projectScope)
   const block = botRulesBlock(bot.agent, bot, bot.chatApps, cliCommand)
   onRead?.(files, block)
   return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files }, block)
@@ -332,7 +397,14 @@ export async function botSessionPreamble<
   },
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
   /** `agent` is the one the preamble was rendered for. */
-  onRead?: (bot: B, files: BotHomeFiles, agent: BotAgent, block: string, cliCommand: string) => void
+  onRead?: (
+    bot: B,
+    files: BotHomeFiles,
+    agent: BotAgent,
+    block: string,
+    cliCommand: string
+  ) => void,
+  projectScope?: BotProjectChatScope | null
 ): Promise<string | null> {
   const bot = bots.find(
     (entry) => folderWorkspaceKey(entry.folderWorkspaceId) === session.workspaceId
@@ -348,6 +420,7 @@ export async function botSessionPreamble<
     { ...bot, agent, chatApps },
     session.launchDirectory,
     (files, block) => onRead?.(bot, files, agent, block, cliCommand),
-    cliCommand
+    cliCommand,
+    projectScope
   )
 }

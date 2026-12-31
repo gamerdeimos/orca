@@ -61,9 +61,14 @@ function formatExcerpt(source, index, symbolLength) {
   return source.slice(start, end).replaceAll('\n', '\\n').replaceAll('\r', '')
 }
 
+const escapeRegExp =
+  typeof RegExp.escape === 'function'
+    ? (value) => RegExp.escape(value)
+    : (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 export function scanFilesForTestSeams(filePaths, symbols = PRODUCTION_TEST_SEAM_SYMBOLS) {
   const violations = []
-  const candidate = new RegExp(symbols.map(RegExp.escape).join('|'))
+  const candidate = new RegExp(symbols.map(escapeRegExp).join('|'))
   for (const file of filePaths) {
     const source = readFileSync(file, 'utf8')
     if (!candidate.test(source)) {

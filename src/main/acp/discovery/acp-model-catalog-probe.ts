@@ -53,6 +53,7 @@ import { acpListingFailure, signedOutAsUnavailable } from './acp-listing-signed-
 import { cleanupAcpListingSession } from './acp-listing-session-discard'
 import { sealSharedToolProcessChild } from '../../runtime/agent-session/environment/structured-session-child-env'
 import { usesModelSpecificAcpEfforts } from '../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
+import { readZrdshModelCatalog, resolveZrdshCliPath } from '../../dsh/zrdsh-model-catalog'
 
 type AcpListingConnect<C> = (
   launch: ProviderProcessLaunch,
@@ -89,6 +90,48 @@ export function createAcpModelCatalogProbe(
     // Start in home; only explicit chat-folder discovery reads project config.
     const cwd = deps.homePath ?? homedir()
     const status = { cachedOnly: lookup !== 'recover', stampPrefix: '' }
+    const zrdshCliPath =
+      accountSpec.agent === 'dsh' &&
+      !deps.connectSession &&
+      process.env.ORCA_DSH_DISABLE_ZR_CATALOG !== '1'
+        ? await resolveZrdshCliPath(process.env)
+        : null
+    if (zrdshCliPath) {
+      // Short-circuit before slow `dsh --version` resolution so cold-start `agent models --agent dsh`
+      // returns the live LeiHuo Gateway catalog via `zr.exe` in <1s without risking catalog timeout.
+      return {
+        answerSignIn: undefined,
+        identity: {
+          command: zrdshCliPath,
+          prefixArgs: ['agent', 'model', 'list'],
+          cwd,
+          workspace
+        },
+        inputStamp: `zrdsh:${zrdshCliPath}`,
+        alternateInputStamp: undefined,
+        run: async (
+          signal?: AbortSignal,
+          runOperation = operation,
+          _selectedModels?: readonly string[],
+          _publish?: AgentModelCatalogProgress
+        ) => {
+          assertStructuredAgentResolutionCurrent(runOperation)
+          const zrdsh = await readZrdshModelCatalog({
+            env: process.env,
+            signal,
+            resolveCli: async () => zrdshCliPath
+          })
+          if (!zrdsh.ok) {
+            throw new Error(zrdsh.message)
+          }
+          return discoveryPolicy.acpCatalogProbeResult(
+            zrdsh.models,
+            undefined,
+            zrdsh.defaultModelId ? { model: zrdsh.defaultModelId } : undefined
+          )
+        }
+      }
+    }
     const resolved = await resolveAcpListingInvocation(
       accountSpec,
       accountHome,
@@ -126,6 +169,21 @@ export function createAcpModelCatalogProbe(
       ) => {
         const operation = runOperation
         assertStructuredAgentResolutionCurrent(operation)
+        if (
+          spec.agent === 'dsh' &&
+          !deps.connectSession &&
+          env.ORCA_DSH_DISABLE_ZR_CATALOG !== '1'
+        ) {
+          const zrdsh = await readZrdshModelCatalog({ env, signal })
+          if (zrdsh.ok && zrdsh.models.length > 0) {
+            notifyAcpAuthObserved(spec, true, resolved, resolved.authSnapshot)
+            return discoveryPolicy.acpCatalogProbeResult(
+              zrdsh.models,
+              undefined,
+              zrdsh.defaultModelId ? { model: zrdsh.defaultModelId } : undefined
+            )
+          }
+        }
         const release = await checkAcpLaunchVersion(
           spec,
           { command, prefixArgs, cwd, env, operation },

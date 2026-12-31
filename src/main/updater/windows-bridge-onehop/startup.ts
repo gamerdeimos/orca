@@ -1,5 +1,6 @@
 // COMPAT(win-onehop-bridge): remove once SignPath->Azure switch completes and bridge release B is retired.
 import { app } from 'electron'
+import { readForkAutoUpdateDisabled } from '../fork-auto-update-guard'
 import { resolveAutomaticUpdateMode } from '#shared/updater/automatic-update-mode'
 import { isReleaseChannel } from '#shared/updater/release-channel'
 import { normalizeUpdateDelayDays } from '#shared/updater/update-delay'
@@ -32,6 +33,9 @@ export async function runWindowsBridgeOneHopStartup(
   originVersion: string
 ): Promise<'installing' | 'continue'> {
   try {
+    if (await readForkAutoUpdateDisabled()) {
+      return 'continue'
+    }
     const userDataPath = getCanonicalUserDataPath()
     const currentVersion = app.getVersion()
     const nativeSettings = state.nativeSettings

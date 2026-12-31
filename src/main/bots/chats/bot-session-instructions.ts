@@ -7,7 +7,11 @@ import {
   type ChatAppSource
 } from '../../../shared/connectors/chat-app-registry'
 import type { BotSessionPlace } from '../turns/bot-orca-cli-command'
-import { botSessionPreamble, type BotRulesOwner } from '../turns/bot-preamble'
+import {
+  botSessionPreamble,
+  type BotProjectChatScope,
+  type BotRulesOwner
+} from '../turns/bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from '../workspaces/bot-home'
 import type { BotTurnContext } from '../turns/bot-turn-context'
 import type { BotProjectRuntimeEnvStore } from '../workspaces/bot-project-runtime-env'
@@ -84,6 +88,7 @@ export function createBotSessionInstructionsResolver(
     imessageBotId?: () => string | null
     cloudHasTeams?: () => boolean
     orchestrationDb?: () => SessionPartyReader | null
+    projectScopeForSession?: (sessionId: string) => Promise<BotProjectChatScope | null>
   }
 ) {
   return async (
@@ -112,6 +117,9 @@ export function createBotSessionInstructionsResolver(
         ? appendBotBoundProjectInstructions(linkedSkills, bot, deps.store())
         : buildBotBoundProjectInstructions(bot, deps.store())
     }
+    const projectScope = deps.projectScopeForSession
+      ? await deps.projectScopeForSession(record.sessionId).catch(() => null)
+      : null
     const instructions = await botSessionInstructions(
       context,
       bot ? [bot] : [],
@@ -122,7 +130,9 @@ export function createBotSessionInstructionsResolver(
         cloudHasTeams: deps.cloudHasTeams?.()
       },
       launchDirectory,
-      linkedSkills
+      linkedSkills,
+      localBotHomeFilesystem,
+      projectScope
     )
     return appendBotBoundProjectInstructions(instructions, bot, deps.store())
   }
@@ -157,7 +167,8 @@ export async function botSessionInstructions(
   launchDirectory: string,
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
   linkedSkills: string | null = null,
-  fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem
+  fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
+  projectScope?: BotProjectChatScope | null
 ): Promise<string | null> {
   let neverLinked = false
   const preamble = await botSessionPreamble(
@@ -193,7 +204,8 @@ export async function botSessionInstructions(
         record.providerHandleChain.length > 0,
         record.botContextKeys
       )
-    }
+    },
+    projectScope
   )
   if (preamble === null) {
     return null
