@@ -174,6 +174,19 @@ export function buildDshProjectWriteGuardScript(boundary: ProjectWriteBoundary):
       }
     }
   }
+  ctx.on('agent/created', ({ agent: { session } }) => {
+    if (typeof ctx.sandboxPolicy?.registerWritableRoot !== 'function') return
+    for (const root of orcaAllowedWriteRoots) {
+      try {
+        const realRoot = orcaResolveCanonical(root)
+        if (fs.existsSync(realRoot) && fs.statSync(realRoot).isDirectory()) {
+          ctx.sandboxPolicy.registerWritableRoot(session, realRoot)
+        }
+      } catch {
+        // Ignore optional roots that are not yet present as directories on disk.
+      }
+    }
+  })
   ctx.on('tools/pre-execute', (event, next) => {
     const toolName = String(event?.tool?.name ?? event?.name ?? event?.toolName ?? '')
     if (!orcaWriteToolRe.test(toolName)) return next()
