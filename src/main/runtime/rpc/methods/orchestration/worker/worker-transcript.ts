@@ -13,7 +13,7 @@ import {
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 
 /** The log of the conversation the worker's terminal last reported, when it ran on this computer. */
-function readWorkerTranscript(
+export function readWorkerTranscript(
   db: OrchestrationDb | null,
   dispatchId: string
 ): OrchestrationWorkerTranscript | null {

@@ -109,6 +109,8 @@ export function createAcpModelCatalogProbe(
         },
         inputStamp: `zrdsh:${zrdshCliPath}`,
         alternateInputStamp: undefined,
+        stampFolder: undefined,
+        joinsFolderListing: undefined,
         run: async (
           signal?: AbortSignal,
           runOperation = operation,
