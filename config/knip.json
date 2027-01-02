@@ -42,6 +42,7 @@
     "config/vitest.config.ts",
     "config/i18next.config.ts",
     "config/electron-builder.config.cjs",
+    "config/electron-builder-embedded.config.cjs",
     "config/oxlint-plugins/**/*.{js,mjs,ts}",
     "tests/**/*.{ts,tsx,mjs}",
     "**/*.test.{ts,tsx,mjs}",

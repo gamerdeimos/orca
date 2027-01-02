@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { join, win32 as winPath } from 'node:path'
 import { getAppEnvironment } from '#shared/app-lifecycle/app-environment'
+import { EMBEDDED_APP_NAME, isEmbeddedBuild } from '#shared/app-lifecycle/identity/embedded-build'
 import { renameWithWindowsRetry } from '../../../filesystem/windows-rename-retry'
 import { currentBuildFingerprint, observedEntrySourcePath } from './daemon-host-observed-builds'
 import { removeDaemonHostTree } from './daemon-host-tree-walk'
@@ -43,7 +44,7 @@ export type RelocatedDaemonHost = {
 
 const HOST_SUBDIR = 'daemon-host'
 // Keep runtimes out of roaming storage; match the NSIS uninstall root in config/nsis/orca-installer-hooks.nsh.
-const LOCAL_HOST_ROOT_NAME = 'Orca'
+export const LOCAL_HOST_ROOT_NAME = 'Orca'
 
 async function pathExists(path: string): Promise<boolean> {
   return stat(path).then(
@@ -123,16 +124,13 @@ function userDataProfileKey(userDataPath: string): string {
 }
 
 /** This profile's mirror root; the only tree its prune may reclaim. */
-export function getDaemonHostRootDir(): string {
+export function getDaemonHostRootDir(
+  rootName = isEmbeddedBuild() ? EMBEDDED_APP_NAME : LOCAL_HOST_ROOT_NAME
+): string {
   const userDataPath = getAppEnvironment().getPath('userData')
   const localAppData = process.env.LOCALAPPDATA
   if (typeof localAppData === 'string' && localAppData.length > 0) {
-    return join(
-      localAppData,
-      LOCAL_HOST_ROOT_NAME,
-      PROFILE_HOST_SUBDIR,
-      userDataProfileKey(userDataPath)
-    )
+    return join(localAppData, rootName, PROFILE_HOST_SUBDIR, userDataProfileKey(userDataPath))
   }
   return join(userDataPath, HOST_SUBDIR)
 }

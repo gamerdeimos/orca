@@ -1,5 +1,6 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { isEmbeddedBuild } from '#shared/app-lifecycle/identity/embedded-build'
 import type { CliInstallStatus } from '#shared/cli/cli-install-types'
 import { errorMessage } from '#shared/errors/error-message'
 import { CliAppImage } from './appimage/cli-appimage'
@@ -54,7 +55,7 @@ export class CliInstaller {
 
   async getStatus(): Promise<CliInstallStatus> {
     const defaultSpec = this.location.resolveInstallSpec()
-    if (!defaultSpec) {
+    if (!defaultSpec || isEmbeddedBuild(this.environment.execPath)) {
       return {
         platform: this.environment.platform,
         commandName: this.environment.commandName,

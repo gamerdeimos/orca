@@ -6,7 +6,11 @@ import {
   reclaimAbandonedDaemonHostStaging,
   reclaimUnownedDaemonHostDir
 } from './daemon-host-reclaim'
-import { getDaemonHostRootDir, isPackagedElectronWin32 } from './daemon-host-relocation'
+import {
+  getDaemonHostRootDir,
+  isPackagedElectronWin32,
+  LOCAL_HOST_ROOT_NAME
+} from './daemon-host-relocation'
 
 /** Pass `recheck` to re-read pid evidence right before each delete, so a version pinned since the snapshot survives. */
 export async function pruneOldDaemonHosts(
@@ -18,7 +22,7 @@ export async function pruneOldDaemonHosts(
   }
   // Decide on version dirs first: awaiting staging cleanup before them would let the pid evidence go stale.
   // A prune already running owns the same dirs; joining it avoids a second whole-tree walk.
-  inFlightVersionPrune ??= pruneSupersededVersions(evidence, recheck).finally(() => {
+  inFlightVersionPrune ??= pruneProfileHostRoots(evidence, recheck).finally(() => {
     inFlightVersionPrune = null
   })
   await inFlightVersionPrune
@@ -36,8 +40,19 @@ function exitedIn(evidence: PinnedDaemonVersionsEvidence, version: string): bool
   )
 }
 
+async function pruneProfileHostRoots(
+  evidence: PinnedDaemonVersionsEvidence,
+  recheck: (() => Promise<PinnedDaemonVersionsEvidence>) | undefined
+): Promise<void> {
+  const roots = new Set([getDaemonHostRootDir(), getDaemonHostRootDir(LOCAL_HOST_ROOT_NAME)])
+  for (const root of roots) {
+    await pruneSupersededVersions(root, evidence, recheck)
+  }
+}
+
 // Cross-process race left: a version can still publish between this re-check and the delete; a shared lock would close it.
 async function pruneSupersededVersions(
+  root: string,
   evidence: PinnedDaemonVersionsEvidence,
   recheck: (() => Promise<PinnedDaemonVersionsEvidence>) | undefined
 ): Promise<void> {
@@ -46,7 +61,6 @@ async function pruneSupersededVersions(
     return
   }
   const version = getAppEnvironment().getVersion()
-  const root = getDaemonHostRootDir()
   let entries
   try {
     entries = await readdir(root, { withFileTypes: true })

@@ -22,6 +22,7 @@ import { mainProcessState as state } from './startup/main-process-state'
 import { mainWindow } from './window/app-window-registry'
 import { sendToMainWindow } from './window/app-window-routing'
 import { runMainProcessPreflight } from './startup/main-process-preflight'
+import { refuseUnownedEmbeddedLaunch } from './startup/embedded-build-launch'
 import { runWslHolderUninstallPreflight } from './startup/uninstall/wsl-holder-uninstall-preflight'
 import { runAgentHooksUninstallPreflight } from './startup/uninstall/agent-hooks-uninstall-preflight'
 import {
@@ -200,6 +201,7 @@ ignoreInheritedWslHostsGateState()
 // Build-time cache generation and uninstaller cleanups run instead of the app, never alongside it.
 const preflightReady =
   !runMainCompileCacheGenerationPreflight(__dirname) &&
+  !refuseUnownedEmbeddedLaunch() &&
   !runWslHolderUninstallPreflight() &&
   !runAgentHooksUninstallPreflight() &&
   runMainProcessPreflight({

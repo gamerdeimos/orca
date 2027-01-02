@@ -128,7 +128,11 @@ export function installMainWindowCloseLifecycle(args: {
   const hideWindowToTray = (): void => {
     mainWindow.hide()
     // Persist the one-time tray notice so later minimize actions stay quiet.
-    if (nativeSettings && nativeSettings.getUI().trayMinimizeNoticeShown !== true) {
+    if (
+      Notification.isSupported() &&
+      nativeSettings &&
+      nativeSettings.getUI().trayMinimizeNoticeShown !== true
+    ) {
       try {
         new Notification({
           title: 'Orca',

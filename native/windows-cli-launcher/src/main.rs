@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
 const SERVER_CONFIG_FILENAME: &str = "orca-launcher.cfg";
+const EMBEDDED_APP_EXECUTABLE: &str = "TimelineOrca.exe";
 
 #[cfg(windows)]
 mod administrator_status;
@@ -52,7 +53,14 @@ fn main() {
         ))
     };
 
-    let electron_path = app_directory.join("Orca.exe");
+    let embedded_path = app_directory.join(EMBEDDED_APP_EXECUTABLE);
+    let embedded = embedded_path.is_file();
+    let electron_path = if embedded {
+        require_embedded_user_data();
+        embedded_path
+    } else {
+        app_directory.join("Orca.exe")
+    };
     if !electron_path.is_file() {
         fail(&format!(
             "Unable to locate Orca.exe next to \"{}\"",
@@ -89,7 +97,7 @@ fn main() {
         },
     );
 
-    if let Some(bun_aot_path) = resolve_desktop_bun_aot_runtime(resources_directory) {
+    if let Some(bun_aot_path) = resolve_desktop_bun_aot_runtime(resources_directory, embedded) {
         for name in ["ELECTRON_RUN_AS_NODE", "BUN_BE_BUN", "BUN_OPTIONS"] {
             env::remove_var(name);
         }
@@ -109,6 +117,31 @@ fn main() {
 
     env::set_var("ELECTRON_RUN_AS_NODE", "1");
     run_cli(&electron_path, &cli_path)
+}
+
+fn require_embedded_user_data() {
+    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [only] if only == "--version" || only == "-v") {
+        return;
+    }
+    let Some(user_data) = env::var_os("ORCA_USER_DATA_PATH").filter(|value| !value.is_empty())
+    else {
+        fail("The embedded Orca CLI needs ORCA_USER_DATA_PATH; it never opens the official profile.")
+    };
+    let user_data = comparable_path(Path::new(&user_data));
+    let official = env::var_os("APPDATA").is_some_and(|appdata| {
+        ["orca", "orca-dev"]
+            .iter()
+            .any(|name| user_data.starts_with(comparable_path(&Path::new(&appdata).join(name))))
+    });
+    if official {
+        fail("The embedded Orca CLI never opens the official Orca profile.")
+    }
+}
+
+fn comparable_path(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    PathBuf::from(absolute.to_string_lossy().to_lowercase())
 }
 
 fn should_use_electron_only_cli() -> bool {
@@ -150,7 +183,10 @@ fn read_packaged_version(package_json_path: &Path) -> Option<String> {
     None
 }
 
-fn resolve_desktop_bun_aot_runtime(resources_directory: &Path) -> Option<PathBuf> {
+fn resolve_desktop_bun_aot_runtime(
+    resources_directory: &Path,
+    embedded: bool,
+) -> Option<PathBuf> {
     if env::var_os("ORCA_DISABLE_BUN_AOT_RUNTIME").as_deref() == Some(OsStr::new("1"))
         || should_use_electron_only_cli()
     {
@@ -160,7 +196,7 @@ fn resolve_desktop_bun_aot_runtime(resources_directory: &Path) -> Option<PathBuf
     if let Some(custom) = env::var_os("ORCA_USER_DATA_PATH").filter(|v| !v.is_empty()) {
         user_data_candidates.push(PathBuf::from(custom));
     }
-    if let Some(appdata) = env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+    if let Some(appdata) = env::var_os("APPDATA").filter(|v| !v.is_empty() && !embedded) {
         let base = PathBuf::from(appdata);
         user_data_candidates.push(base.join("Orca"));
         user_data_candidates.push(base.join("orca"));
